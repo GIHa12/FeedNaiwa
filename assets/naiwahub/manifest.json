@@ -1,0 +1,112 @@
+{
+  "source": "https://naiwahub.com/zh/memes",
+  "states": {
+    "walk_in": {
+      "file": "walk_in.webp",
+      "animated": true,
+      "facing": "right",
+      "width": 304,
+      "height": 384,
+      "sourceTitle": "奶蛙侧身向右跑",
+      "sourceUrl": "https://naiwahub.com/zh/memes/dot-naiwa-2025"
+    },
+    "laugh_intro": {
+      "file": "laugh_intro.webp",
+      "animated": true,
+      "facing": "left",
+      "width": 246,
+      "height": 384,
+      "sourceTitle": "奶蛙长腿捧腹大笑（站立+青蛙蹲）",
+      "sourceUrl": "https://naiwahub.com/zh/memes"
+    },
+    "point_and_ask": {
+      "file": "point_and_ask.png",
+      "animated": false,
+      "facing": "right",
+      "width": 302,
+      "height": 384,
+      "sourceTitle": "奶蛙长腿叉腰指前方询问",
+      "sourceUrl": "https://naiwahub.com/zh/memes"
+    },
+    "eat_swallow": {
+      "file": "eat_swallow.webp",
+      "animated": true,
+      "loopOnce": true,
+      "facing": "right",
+      "width": 334,
+      "height": 384,
+      "sourceTitle": "奶蛙长腿伸手张嘴吞咽关键帧动画",
+      "sourceUrl": "https://naiwahub.com/zh/memes"
+    },
+    "chew": {
+      "file": "chew.webp",
+      "animated": true,
+      "facing": "front",
+      "width": 254,
+      "height": 384,
+      "sourceTitle": "奶蛙鼓腮左右咀嚼关键帧动画",
+      "sourceUrl": "https://naiwahub.com/zh/memes"
+    },
+    "burp": {
+      "file": "burp.webp",
+      "animated": true,
+      "loopOnce": true,
+      "facing": "front",
+      "width": 268,
+      "height": 384,
+      "sourceTitle": "奶蛙腮鼓转满足打嗝关键帧动画",
+      "sourceUrl": "https://naiwahub.com/zh/memes"
+    },
+    "chew_burp": {
+      "file": "chew_burp.webp",
+      "animated": true,
+      "facing": "front",
+      "width": 254,
+      "height": 384,
+      "sourceTitle": "奶蛙鼓腮左右咀嚼关键帧动画",
+      "sourceUrl": "https://naiwahub.com/zh/memes"
+    },
+    "laugh_outro": {
+      "file": "laugh_outro.webp",
+      "animated": true,
+      "facing": "left",
+      "width": 228,
+      "height": 384,
+      "sourceTitle": "奶蛙长腿青蛙蹲捧腹大笑退场",
+      "sourceUrl": "https://naiwahub.com/zh/memes"
+    },
+    "run_away": {
+      "file": "run_away.webp",
+      "animated": true,
+      "facing": "right",
+      "width": 310,
+      "height": 384,
+      "sourceTitle": "奶蛙侧身交替迈腿加速狂奔",
+      "sourceUrl": "https://naiwahub.com/zh/memes/dot-naiwa-2025"
+    },
+    "cancel_retreat": {
+      "file": "cancel_retreat.webp",
+      "animated": true,
+      "facing": "right",
+      "width": 310,
+      "height": 384,
+      "sourceTitle": "奶蛙失落慢步交替迈腿退场",
+      "sourceUrl": "https://naiwahub.com/zh/memes/dot-naiwa-2025"
+    },
+    "file_locked": {
+      "file": "file_locked.webp",
+      "animated": true,
+      "facing": "front",
+      "width": 264,
+      "height": 384,
+      "sourceTitle": "奶蛙抱头烦恼后垂下双手",
+      "sourceUrl": "https://naiwahub.com/zh/memes/dot-naiwa-1987"
+    }
+  },
+  "avatar": {
+    "file": "avatar.png",
+    "width": 256,
+    "height": 256,
+    "sourceUrl": "https://naiwahub.com/zh/memes"
+  }
+}

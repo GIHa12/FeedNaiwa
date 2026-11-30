@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' file: data: blob:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: file:; media-src 'self' data: blob: file:; connect-src 'self' file: data: blob:;" />
+  <title>投喂奶蛙 (FeedNaiwa)</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="overlay-root" class="overlay-root" aria-live="polite">
+    <!-- Full-viewport 2D animated sprite stage (Naiwa Hub authentic assets) -->
+    <div id="naiwa-sprite-stage" class="naiwa-sprite-stage hidden" aria-hidden="true">
+      <div id="naiwa-sprite-actor" class="naiwa-sprite-actor">
+        <div id="naiwa-sprite-shadow" class="naiwa-sprite-shadow"></div>
+        <div id="naiwa-sprite-body" class="naiwa-sprite-body">
+          <img id="naiwa-sprite-img" class="naiwa-sprite-img" alt="奶蛙" draggable="false" />
+        </div>
+      </div>
+    </div>
+
+    <!-- 2D VFX canvas for golden sparkles, file crumbs, burp bubbles, dust puffs -->
+    <canvas id="vfx-canvas" class="vfx-canvas"></canvas>
+
+    <!-- Floating target file tile (non-desktop / demo mode) OR suction ghost tile (desktop eat moment) -->
+    <div id="file-tile" class="file-tile hidden" aria-hidden="true">
+      <div class="file-tile-icon-wrap">
+        <img id="file-tile-img" class="file-tile-img hidden" alt="" draggable="false" />
+        <div id="file-tile-fallback" class="file-tile-fallback" aria-hidden="true">
+          <svg viewBox="0 0 64 76" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path d="M6 6C6 2.68629 8.68629 0 12 0H42L58 16V70C58 73.3137 55.3137 76 52 76H12C8.68629 76 6 73.3137 6 70V6Z" fill="url(#docBg)" />
+            <path d="M42 0L58 16H46C43.7909 16 42 14.2091 42 12V0Z" fill="#D8D2C5" />
+            <rect x="14" y="24" width="32" height="4" rx="2" fill="#B7AFA2" />
+            <rect x="14" y="34" width="36" height="4" rx="2" fill="#C9C1B4" />
+            <rect x="14" y="44" width="26" height="4" rx="2" fill="#C9C1B4" />
+            <rect x="14" y="56" width="22" height="8" rx="3" fill="#6D5D4E" opacity="0.22" />
+            <defs>
+              <linearGradient id="docBg" x1="6" y1="0" x2="58" y2="76" gradientUnits="userSpaceOnUse">
+                <stop stop-color="#FFFDF9" />
+                <stop offset="1" stop-color="#ECE6DA" />
+              </linearGradient>
+            </defs>
+          </svg>
+        </div>
+      </div>
+      <div id="file-tile-label" class="file-tile-label"></div>
+    </div>
+
+    <!-- macOS-style frosted glass confirmation speech bubble -->
+    <section
+      id="confirm-bubble"
+      class="confirm-bubble hidden tail-right"
+      role="dialog"
+      aria-modal="false"
+      aria-labelledby="bubble-title"
+      aria-describedby="bubble-filename"
+      tabindex="-1"
+    >
+      <div class="bubble-tail" aria-hidden="true"></div>
+      <div class="bubble-content">
+        <header class="bubble-header">
+          <h2 id="bubble-title" class="bubble-title">是它吗？</h2>
+          <div class="bubble-subtitle-row">
+            <span id="bubble-folder-badge" class="bubble-badge hidden">文件夹</span>
+            <span id="bubble-filename" class="bubble-filename" title=""></span>
+          </div>
+        </header>
+        <div class="bubble-actions">
+          <button id="btn-confirm" type="button" class="bubble-btn bubble-btn-primary">
+            是的就是它
+          </button>
+          <button id="btn-cancel" type="button" class="bubble-btn bubble-btn-secondary">
+            不对，搞错了
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Frosted status toast (e.g. file locked / unable to bite) -->
+    <div id="status-toast" class="status-toast hidden" role="status">
+      <span class="toast-icon" aria-hidden="true">😣</span>
+      <span id="status-toast-text" class="toast-text">文件被占用啦，奶蛙咬不动！</span>
+    </div>
+
+    <!-- Optional standalone preview toolbar (only visible with ?preview=1) -->
+    <div id="preview-bar" class="preview-bar hidden">
+      <span class="preview-label">奶蛙预览模式</span>
+      <button id="preview-replay-btn" type="button" class="preview-btn">重播演示</button>
+      <button id="preview-left-btn" type="button" class="preview-btn">左侧边缘</button>
+      <button id="preview-locked-btn" type="button" class="preview-btn">模拟占用</button>
+    </div>
+  </div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

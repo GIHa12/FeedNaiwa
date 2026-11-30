@@ -1,0 +1,555 @@
+/* ============================================================================
+ * 投喂奶蛙 (FeedNaiwa) - Transparent Overlay & macOS Frosted Glass UI
+ * ============================================================================ */
+
+:root {
+  --glass-bg: rgba(255, 250, 240, 0.74);
+  --glass-bg-elevated: rgba(255, 252, 245, 0.84);
+  --glass-border: rgba(255, 255, 255, 0.72);
+  --glass-inner-highlight: rgba(255, 255, 255, 0.45);
+  --text-primary: #29221c;
+  --text-secondary: #685e54;
+  --btn-primary-bg: #6d5d4e;
+  --btn-primary-bg-hover: #5c4e41;
+  --btn-primary-bg-active: #4d4136;
+  --btn-secondary-bg: rgba(255, 255, 255, 0.52);
+  --btn-secondary-bg-hover: rgba(255, 255, 255, 0.74);
+  --btn-secondary-bg-active: rgba(242, 236, 226, 0.85);
+  --font-sans: "Microsoft YaHei UI", "PingFang SC", "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+html,
+body {
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  background: transparent;
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  pointer-events: none;
+}
+
+body.preview-mode {
+  background:
+    radial-gradient(ellipse at 72% 42%, rgba(255, 193, 77, 0.42), transparent 52%),
+    linear-gradient(180deg, #1b354b 0%, #3d6378 34%, #d68d45 55%, #28425e 74%, #102033 100%);
+  pointer-events: auto;
+}
+
+.overlay-root {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* Fullscreen 2D VFX Canvas */
+.vfx-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+}
+
+/* ============================================================================
+ * Authentic Naiwa Hub Sprite Stage
+ * ============================================================================ */
+
+.naiwa-sprite-stage {
+  position: fixed;
+  inset: 0;
+  z-index: 14;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.naiwa-sprite-actor {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+
+.naiwa-sprite-shadow {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 132px;
+  height: 30px;
+  transform: translate(-50%, -44%);
+  border-radius: 50%;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(45, 34, 18, 0.16) 0%,
+    rgba(45, 34, 18, 0.06) 50%,
+    rgba(45, 34, 18, 0) 74%
+  );
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+
+.naiwa-sprite-body {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  transform-origin: center bottom;
+  will-change: transform;
+}
+
+.naiwa-sprite-img {
+  display: block;
+  height: 210px;
+  width: auto;
+  max-width: 260px;
+  object-fit: contain;
+  object-position: center bottom;
+  filter: none;
+  pointer-events: none;
+  image-rendering: auto;
+  will-change: transform;
+}
+
+.vfx-canvas {
+  z-index: 18;
+}
+
+.hidden {
+  display: none !important;
+}
+
+/* ============================================================================
+ * Target File Tile (Floating non-desktop card OR Desktop suction ghost)
+ * ============================================================================ */
+
+.file-tile {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 12;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 96px;
+  padding: 8px 6px 7px;
+  border-radius: 12px;
+  transform: translate(-50%, -50%) scale(1);
+  transform-origin: center center;
+  pointer-events: none;
+  will-change: transform, opacity, filter;
+}
+
+.file-tile.is-floating-card {
+  background: rgba(255, 252, 246, 0.34);
+  backdrop-filter: blur(14px) saturate(145%);
+  -webkit-backdrop-filter: blur(14px) saturate(145%);
+  border: 1px solid rgba(255, 255, 255, 0.48);
+  box-shadow:
+    0 10px 28px rgba(24, 18, 12, 0.24),
+    0 2px 6px rgba(24, 18, 12, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.55);
+  animation: file-card-pop 320ms cubic-bezier(0.22, 1.28, 0.36, 1) forwards;
+}
+
+.file-tile.is-desktop-ghost {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  padding: 0;
+}
+
+.file-tile-icon-wrap {
+  width: 60px;
+  height: 60px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.25));
+}
+
+.file-tile-img {
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+}
+
+.file-tile-fallback {
+  width: 52px;
+  height: 60px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.file-tile-fallback svg {
+  width: 100%;
+  height: 100%;
+}
+
+.file-tile-label {
+  margin-top: 5px;
+  max-width: 112px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: rgba(28, 25, 22, 0.54);
+  color: #ffffff;
+  font-size: 11.5px;
+  line-height: 1.3;
+  font-weight: 500;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+}
+
+.file-tile.is-desktop-ghost .file-tile-label {
+  display: none;
+}
+
+.file-tile.is-shaking {
+  animation: file-shake 420ms ease-in-out;
+}
+
+@keyframes file-card-pop {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.72);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+@keyframes file-shake {
+  0%, 100% { transform: translate(-50%, -50%) rotate(0deg); }
+  20% { transform: translate(calc(-50% - 6px), -50%) rotate(-5deg); }
+  45% { transform: translate(calc(-50% + 6px), -50%) rotate(5deg); }
+  70% { transform: translate(calc(-50% - 4px), -50%) rotate(-3deg); }
+  88% { transform: translate(calc(-50% + 3px), -50%) rotate(2deg); }
+}
+
+/* ============================================================================
+ * macOS-Style Frosted Glass Confirmation Speech Bubble
+ * ============================================================================ */
+
+.confirm-bubble {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 30;
+  width: 286px;
+  min-height: 132px;
+  padding: 18px 20px 17px;
+  border-radius: 20px;
+  background: var(--glass-bg);
+  backdrop-filter: blur(24px) saturate(165%);
+  -webkit-backdrop-filter: blur(24px) saturate(165%);
+  border: 1px solid var(--glass-border);
+  box-shadow:
+    0 22px 48px rgba(34, 24, 14, 0.24),
+    0 6px 16px rgba(34, 24, 14, 0.12),
+    inset 0 1px 0.5px var(--glass-inner-highlight),
+    inset 0 -1px 0 rgba(120, 95, 70, 0.08);
+  pointer-events: auto;
+  outline: none;
+  opacity: 0;
+  transform: scale(0.84) translateY(8px);
+  transform-origin: right center;
+  transition:
+    opacity 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 340ms cubic-bezier(0.22, 1.28, 0.36, 1);
+  will-change: transform, opacity;
+}
+
+.confirm-bubble.tail-left {
+  transform-origin: left center;
+}
+
+.confirm-bubble.is-visible {
+  opacity: 1;
+  transform: scale(1) translateY(0);
+}
+
+.confirm-bubble.is-closing {
+  opacity: 0;
+  transform: scale(0.9) translateY(4px);
+  pointer-events: none;
+  transition:
+    opacity 160ms ease-out,
+    transform 160ms ease-out;
+}
+
+/* Subtle speech pointer tail aiming toward Naiwa */
+.bubble-tail {
+  position: absolute;
+  top: var(--tail-top, 52px);
+  width: 14px;
+  height: 14px;
+  background: rgba(255, 250, 240, 0.78);
+  backdrop-filter: blur(24px) saturate(165%);
+  -webkit-backdrop-filter: blur(24px) saturate(165%);
+  transform: translateY(-50%) rotate(45deg);
+  pointer-events: none;
+  z-index: -1;
+}
+
+.confirm-bubble.tail-right .bubble-tail {
+  right: -7px;
+  border-top: 1px solid var(--glass-border);
+  border-right: 1px solid var(--glass-border);
+  border-top-right-radius: 3px;
+}
+
+.confirm-bubble.tail-left .bubble-tail {
+  left: -7px;
+  border-bottom: 1px solid var(--glass-border);
+  border-left: 1px solid var(--glass-border);
+  border-bottom-left-radius: 3px;
+}
+
+.confirm-bubble.tail-none .bubble-tail {
+  display: none;
+}
+
+.bubble-content {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.bubble-header {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.bubble-title {
+  font-size: 21px;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: 0.01em;
+  color: var(--text-primary);
+}
+
+.bubble-subtitle-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.bubble-badge {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: rgba(109, 93, 78, 0.15);
+  border: 1px solid rgba(109, 93, 78, 0.18);
+  color: #5a4b3d;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.bubble-filename {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bubble-actions {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.bubble-btn {
+  flex: 1;
+  height: 36px;
+  padding: 0 13px;
+  border-radius: 999px;
+  font-family: var(--font-sans);
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  border: 1px solid transparent;
+  outline: none;
+  transition:
+    transform 150ms cubic-bezier(0.22, 1.3, 0.36, 1),
+    background-color 150ms ease,
+    box-shadow 150ms ease,
+    border-color 150ms ease;
+}
+
+.bubble-btn:focus-visible {
+  box-shadow: 0 0 0 2.5px rgba(109, 93, 78, 0.45);
+}
+
+.bubble-btn-primary {
+  background: var(--btn-primary-bg);
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.14);
+  box-shadow:
+    0 4px 12px rgba(74, 59, 45, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+.bubble-btn-primary:hover {
+  background: var(--btn-primary-bg-hover);
+  transform: translateY(-1px);
+  box-shadow:
+    0 6px 16px rgba(74, 59, 45, 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.25);
+}
+
+.bubble-btn-primary:active {
+  background: var(--btn-primary-bg-active);
+  transform: translateY(0.5px) scale(0.98);
+}
+
+.bubble-btn-secondary {
+  background: var(--btn-secondary-bg);
+  color: var(--text-primary);
+  border-color: rgba(109, 93, 78, 0.14);
+  box-shadow:
+    0 2px 6px rgba(34, 24, 14, 0.06),
+    inset 0 1px 0 rgba(255, 255, 255, 0.65);
+}
+
+.bubble-btn-secondary:hover {
+  background: var(--btn-secondary-bg-hover);
+  border-color: rgba(109, 93, 78, 0.24);
+  transform: translateY(-1px);
+}
+
+.bubble-btn-secondary:active {
+  background: var(--btn-secondary-bg-active);
+  transform: translateY(0.5px) scale(0.98);
+}
+
+/* ============================================================================
+ * Frosted Status Toast (File Locked / Cough Feedback)
+ * ============================================================================ */
+
+.status-toast {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  z-index: 35;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 11px 18px;
+  border-radius: 16px;
+  background: var(--glass-bg-elevated);
+  backdrop-filter: blur(22px) saturate(160%);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, 0.78);
+  box-shadow:
+    0 16px 36px rgba(45, 28, 12, 0.22),
+    0 3px 10px rgba(45, 28, 12, 0.1);
+  color: #36281c;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(-50%, -100%) scale(0.88);
+  transition:
+    opacity 200ms ease,
+    transform 280ms cubic-bezier(0.22, 1.3, 0.36, 1);
+}
+
+.status-toast.is-visible {
+  opacity: 1;
+  transform: translate(-50%, -108%) scale(1);
+}
+
+.toast-icon {
+  font-size: 17px;
+  line-height: 1;
+}
+
+/* ============================================================================
+ * Standalone Browser Preview Bar (?preview=1)
+ * ============================================================================ */
+
+.preview-bar {
+  position: fixed;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: rgba(24, 22, 20, 0.65);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: #fff;
+  font-size: 12.5px;
+  pointer-events: auto;
+}
+
+.preview-label {
+  font-weight: 600;
+  opacity: 0.9;
+  margin-right: 4px;
+}
+
+.preview-btn {
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 140ms ease;
+}
+
+.preview-btn:hover {
+  background: rgba(255, 255, 255, 0.26);
+}

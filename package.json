@@ -1,0 +1,91 @@
+{
+  "name": "feed-naiwa",
+  "version": "1.0.0",
+  "private": true,
+  "description": "FeedNaiwa (投喂奶蛙) — Windows 11 desktop interactive Naiwa file recycler",
+  "main": "src/main/main.js",
+  "scripts": {
+    "start": "electron .",
+    "demo": "electron . --demo",
+    "build:native": "powershell -ExecutionPolicy Bypass -File scripts/build_native.ps1",
+    "extract:audio": "powershell -ExecutionPolicy Bypass -File scripts/extract_audio.ps1",
+    "gen:icons": "python scripts/generate_icons.py",
+    "install:menu": "powershell -ExecutionPolicy Bypass -File scripts/install_context_menu.ps1",
+    "uninstall:menu": "powershell -ExecutionPolicy Bypass -File scripts/uninstall_context_menu.ps1",
+    "test": "node --test test/coordinate-layout.test.mjs",
+    "dist": "electron-builder --win nsis --x64",
+    "dist:dir": "electron-builder --win --x64 --dir"
+  },
+  "build": {
+    "appId": "com.feednaiwa.app",
+    "productName": "FeedNaiwa",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "asar": true,
+    "files": [
+      "src/**/*",
+      "assets/audio/**/*",
+      "assets/naiwahub/**/*",
+      "assets/icon.png",
+      "assets/icon.ico",
+      "package.json",
+      "!2afa6e76303c64286ecec466305e46f0.mp4",
+      "!scripts/**/*",
+      "!test/**/*",
+      "!native/**/*",
+      "!build/**/*",
+      "!dist/**/*"
+    ],
+    "extraResources": [
+      {
+        "from": "native/win_helper.exe",
+        "to": "native/win_helper.exe"
+      },
+      {
+        "from": "native/feed_naiwa_trigger.exe",
+        "to": "native/feed_naiwa_trigger.exe"
+      },
+      {
+        "from": "assets/icon.ico",
+        "to": "assets/icon.ico"
+      },
+      {
+        "from": "assets/icon.png",
+        "to": "assets/icon.png"
+      }
+    ],
+    "win": {
+      "executableName": "FeedNaiwa",
+      "icon": "assets/icon.ico",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "投喂奶蛙",
+      "runAfterFinish": true,
+      "language": "2052",
+      "installerLanguages": [
+        "zh_CN"
+      ],
+      "artifactName": "FeedNaiwa-Installer-${version}-win-x64.exe",
+      "include": "build/installer.nsh"
+    }
+  },
+  "devDependencies": {
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0"
+  }
+}
