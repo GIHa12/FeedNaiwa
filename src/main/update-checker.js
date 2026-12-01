@@ -4,6 +4,7 @@ const GITHUB_OWNER = 'GIHa12';
 const GITHUB_REPO = 'FeedNaiwa';
 const RELEASES_PAGE_URL = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases`;
 const LATEST_RELEASE_API_URL = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest`;
+const LATEST_RELEASE_WEB_URL = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest`;
 
 /**
  * Parses a SemVer string (e.g. "1.0.0", "v1.2.3", "v1.2.3-beta.1+meta").
@@ -211,11 +212,133 @@ function resolveFetchImpl(fetchImpl) {
 }
 
 /**
+ * Extracts a release tag from a GitHub Release URL such as
+ * https://github.com/GIHa12/FeedNaiwa/releases/tag/v1.0.0
+ */
+function extractTagFromReleaseUrl(rawUrl) {
+  if (!isSafeReleaseUrl(rawUrl)) return null;
+  try {
+    const parsed = new URL(rawUrl.trim());
+    const match = parsed.pathname.match(/\/releases\/tag\/([^/?#]+)/i);
+    if (!match || !match[1]) return null;
+    const decoded = decodeURIComponent(match[1]).trim();
+    return decoded || null;
+  } catch {
+    return null;
+  }
+}
+
+function buildFallbackReleasePayload(tagName) {
+  const parsed = parseSemver(tagName);
+  if (!parsed) return null;
+
+  const encodedTag = encodeURIComponent(tagName);
+  const installerName = `FeedNaiwa-Installer-${parsed.normalized}-win-x64.exe`;
+  return {
+    tag_name: tagName,
+    name: `FeedNaiwa ${tagName}`,
+    html_url: `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases/tag/${encodedTag}`,
+    body: '',
+    published_at: null,
+    assets: [
+      {
+        name: installerName,
+        browser_download_url: `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases/download/${encodedTag}/${installerName}`,
+        size: null,
+      },
+    ],
+  };
+}
+
+/**
+ * Fallback update check using the GitHub web `/releases/latest` redirect,
+ * which is not subject to the 60 req/hr unauthenticated REST API rate limit.
+ */
+async function checkViaWebRedirect({
+  currentVersion,
+  webUrl = LATEST_RELEASE_WEB_URL,
+  fetchFn,
+  signal,
+} = {}) {
+  try {
+    const headers = {
+      'User-Agent': `FeedNaiwa/${currentVersion || '1.0.0'}`,
+    };
+    let response = await fetchFn(webUrl, {
+      method: 'HEAD',
+      redirect: 'follow',
+      headers,
+      signal,
+    });
+
+    if (response.status === 405) {
+      response = await fetchFn(webUrl, {
+        method: 'GET',
+        redirect: 'follow',
+        headers,
+        signal,
+      });
+    }
+
+    if (response.status === 404) {
+      return {
+        ok: false,
+        status: 'no-release',
+        message: 'GitHub 仓库暂未发布正式版本',
+        releaseUrl: RELEASES_PAGE_URL,
+      };
+    }
+
+    const responseUrl = typeof response.url === 'string' ? response.url.trim() : '';
+    const locationHeader =
+      response.headers && typeof response.headers.get === 'function'
+        ? (response.headers.get('location') || '').trim()
+        : '';
+
+    let candidateUrl = responseUrl;
+    if (!extractTagFromReleaseUrl(candidateUrl) && locationHeader) {
+      try {
+        candidateUrl = new URL(locationHeader, webUrl).toString();
+      } catch {
+        candidateUrl = locationHeader;
+      }
+    }
+
+    const tagName = extractTagFromReleaseUrl(candidateUrl);
+    if (!tagName) {
+      if (response.ok && /\/releases\/?$/i.test(candidateUrl)) {
+        return {
+          ok: false,
+          status: 'no-release',
+          message: 'GitHub 仓库暂未发布正式版本',
+          releaseUrl: RELEASES_PAGE_URL,
+        };
+      }
+      return null;
+    }
+
+    const payload = buildFallbackReleasePayload(tagName);
+    if (!payload) return null;
+
+    const evaluated = evaluateRelease(currentVersion, payload);
+    if (!evaluated.ok) return null;
+    return {
+      ...evaluated,
+      source: 'web-redirect',
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Queries GitHub Releases latest endpoint without throwing on network/HTTP errors.
+ * Automatically falls back to the web `/releases/latest` redirect on 403/429 rate limits.
  */
 async function checkForUpdates({
   currentVersion,
   apiUrl = LATEST_RELEASE_API_URL,
+  webUrl = LATEST_RELEASE_WEB_URL,
   timeoutMs = 8000,
   fetchImpl,
 } = {}) {
@@ -236,13 +359,14 @@ async function checkForUpdates({
   }
 
   try {
+    const signal = controller ? controller.signal : undefined;
     const response = await fetchFn(apiUrl, {
       method: 'GET',
       headers: {
         Accept: 'application/vnd.github+json',
         'User-Agent': `FeedNaiwa/${currentVersion || '1.0.0'}`,
       },
-      signal: controller ? controller.signal : undefined,
+      signal,
     });
 
     if (response.status === 404) {
@@ -254,7 +378,17 @@ async function checkForUpdates({
       };
     }
 
-    if (response.status === 403) {
+    if (response.status === 403 || response.status === 429) {
+      const fallbackResult = await checkViaWebRedirect({
+        currentVersion,
+        webUrl,
+        fetchFn,
+        signal,
+      });
+      if (fallbackResult && (fallbackResult.ok || fallbackResult.status === 'no-release')) {
+        return fallbackResult;
+      }
+
       return {
         ok: false,
         status: 'rate-limited',
@@ -307,9 +441,11 @@ module.exports = {
   GITHUB_REPO,
   RELEASES_PAGE_URL,
   LATEST_RELEASE_API_URL,
+  LATEST_RELEASE_WEB_URL,
   parseSemver,
   compareSemver,
   isSafeReleaseUrl,
+  extractTagFromReleaseUrl,
   selectInstallerAsset,
   evaluateRelease,
   resolveFetchImpl,

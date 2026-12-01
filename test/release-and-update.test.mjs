@@ -41,7 +41,7 @@ test('parseSemver & compareSemver: handles v-prefix, prereleases, and invalid in
   assert.equal(updateChecker.compareSemver('1.0.0', 'bad'), null);
 });
 
-test('isSafeReleaseUrl: restricts links to HTTPS GitHub origins', () => {
+test('isSafeReleaseUrl & extractTagFromReleaseUrl: restricts links to HTTPS GitHub origins and extracts tag', () => {
   assert.equal(
     updateChecker.isSafeReleaseUrl('https://github.com/GIHa12/FeedNaiwa/releases'),
     true
@@ -54,6 +54,23 @@ test('isSafeReleaseUrl: restricts links to HTTPS GitHub origins', () => {
   assert.equal(updateChecker.isSafeReleaseUrl('file:///C:/Windows/notepad.exe'), false);
   assert.equal(updateChecker.isSafeReleaseUrl('https://evil-github.com/malware.exe'), false);
   assert.equal(updateChecker.isSafeReleaseUrl(''), false);
+
+  assert.equal(
+    updateChecker.extractTagFromReleaseUrl('https://github.com/GIHa12/FeedNaiwa/releases/tag/v1.0.1'),
+    'v1.0.1'
+  );
+  assert.equal(
+    updateChecker.extractTagFromReleaseUrl('https://github.com/GIHa12/FeedNaiwa/releases/tag/v1.2.0-beta.1'),
+    'v1.2.0-beta.1'
+  );
+  assert.equal(
+    updateChecker.extractTagFromReleaseUrl('https://github.com/GIHa12/FeedNaiwa/releases'),
+    null
+  );
+  assert.equal(
+    updateChecker.extractTagFromReleaseUrl('https://evil.example.com/releases/tag/v9.9.9'),
+    null
+  );
 });
 
 test('selectInstallerAsset: prefers FeedNaiwa x64 NSIS exe and ignores unsafe or non-exe assets', () => {
@@ -128,7 +145,7 @@ test('evaluateRelease: distinguishes update-available, up-to-date, and invalid r
   assert.equal(invalid.status, 'invalid-response');
 });
 
-test('checkForUpdates: handles 200, 404, 403, and network errors cleanly via mocked fetch', async () => {
+test('checkForUpdates: handles 200, 404, 403/429 web redirect fallback, and network errors cleanly', async () => {
   const okUpdate = await updateChecker.checkForUpdates({
     currentVersion: '1.0.0',
     fetchImpl: async () => ({
@@ -152,9 +169,74 @@ test('checkForUpdates: handles 200, 404, 403, and network errors cleanly via moc
   assert.equal(notFound.ok, false);
   assert.equal(notFound.status, 'no-release');
 
+  // 403 rate-limit -> falls back to web redirect and detects newer release
+  const fallbackNewer = await updateChecker.checkForUpdates({
+    currentVersion: '1.0.0',
+    fetchImpl: async (url) => {
+      if (String(url).includes('api.github.com')) {
+        return { ok: false, status: 403 };
+      }
+      return {
+        ok: true,
+        status: 200,
+        url: 'https://github.com/GIHa12/FeedNaiwa/releases/tag/v1.0.2',
+      };
+    },
+  });
+  assert.equal(fallbackNewer.ok, true);
+  assert.equal(fallbackNewer.status, 'update-available');
+  assert.equal(fallbackNewer.latestVersion, '1.0.2');
+  assert.equal(fallbackNewer.source, 'web-redirect');
+  assert.equal(
+    fallbackNewer.installerAsset.downloadUrl,
+    'https://github.com/GIHa12/FeedNaiwa/releases/download/v1.0.2/FeedNaiwa-Installer-1.0.2-win-x64.exe'
+  );
+
+  // 429 rate-limit -> falls back to web redirect and detects up-to-date
+  const fallbackSame = await updateChecker.checkForUpdates({
+    currentVersion: '1.0.0',
+    fetchImpl: async (url) => {
+      if (String(url).includes('api.github.com')) {
+        return { ok: false, status: 429 };
+      }
+      return {
+        ok: true,
+        status: 200,
+        url: 'https://github.com/GIHa12/FeedNaiwa/releases/tag/v1.0.0',
+      };
+    },
+  });
+  assert.equal(fallbackSame.ok, true);
+  assert.equal(fallbackSame.status, 'up-to-date');
+  assert.equal(fallbackSame.hasUpdate, false);
+  assert.equal(fallbackSame.source, 'web-redirect');
+
+  // 403 rate-limit + redirect to /releases (no release published yet) -> no-release
+  const fallbackNoRelease = await updateChecker.checkForUpdates({
+    currentVersion: '1.0.0',
+    fetchImpl: async (url) => {
+      if (String(url).includes('api.github.com')) {
+        return { ok: false, status: 403 };
+      }
+      return {
+        ok: true,
+        status: 200,
+        url: 'https://github.com/GIHa12/FeedNaiwa/releases',
+      };
+    },
+  });
+  assert.equal(fallbackNoRelease.ok, false);
+  assert.equal(fallbackNoRelease.status, 'no-release');
+
+  // 403 rate-limit + fallback throws -> cleanly returns rate-limited
   const rateLimited = await updateChecker.checkForUpdates({
     currentVersion: '1.0.0',
-    fetchImpl: async () => ({ ok: false, status: 403 }),
+    fetchImpl: async (url) => {
+      if (String(url).includes('api.github.com')) {
+        return { ok: false, status: 403 };
+      }
+      throw new Error('fallback network down');
+    },
   });
   assert.equal(rateLimited.ok, false);
   assert.equal(rateLimited.status, 'rate-limited');
