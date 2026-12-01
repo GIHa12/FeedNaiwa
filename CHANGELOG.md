@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [1.0.2] - 2026-12-01
+
 ### 修复与优化
 - **修复 Electron 打包版检查更新降级失效问题**：针对 Electron `net.fetch` 跟随重定向后 `response.url` 为空字符串的特性，改为请求网页端 JSON 响应并辅以 `net.request` 重定向事件兜底，彻底解决客户端在代理或共享出口 IP 下仍提示频率受限的问题。
 
