@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-01
+
 ### 修复与优化
 - **解决检查更新触发 GitHub API 403/429 限流问题**：当 `api.github.com` 因代理节点或共享出口 IP 触发频率限制时，自动降级通过 `https://github.com/GIHa12/FeedNaiwa/releases/latest` 网页重定向解析最新版本号与安装包下载链接，无需登录即可稳定检查更新。
 
