@@ -3,6 +3,14 @@
   "version": "1.0.0",
   "private": true,
   "description": "FeedNaiwa (投喂奶蛙) — Windows 11 desktop interactive Naiwa file recycler",
+  "homepage": "https://github.com/GIHa12/FeedNaiwa#readme",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/GIHa12/FeedNaiwa.git"
+  },
+  "bugs": {
+    "url": "https://github.com/GIHa12/FeedNaiwa/issues"
+  },
   "main": "src/main/main.js",
   "scripts": {
     "start": "electron .",
@@ -12,9 +20,13 @@
     "gen:icons": "python scripts/generate_icons.py",
     "install:menu": "powershell -ExecutionPolicy Bypass -File scripts/install_context_menu.ps1",
     "uninstall:menu": "powershell -ExecutionPolicy Bypass -File scripts/uninstall_context_menu.ps1",
-    "test": "node --test test/coordinate-layout.test.mjs",
-    "dist": "electron-builder --win nsis --x64",
-    "dist:dir": "electron-builder --win --x64 --dir"
+    "test": "node --test test/coordinate-layout.test.mjs test/release-and-update.test.mjs",
+    "dist": "electron-builder --win nsis --x64 --publish never",
+    "dist:dir": "electron-builder --win --x64 --dir --publish never",
+    "release": "powershell -ExecutionPolicy Bypass -File scripts/release.ps1",
+    "release:patch": "powershell -ExecutionPolicy Bypass -File scripts/release.ps1 -Bump patch",
+    "release:minor": "powershell -ExecutionPolicy Bypass -File scripts/release.ps1 -Bump minor",
+    "release:major": "powershell -ExecutionPolicy Bypass -File scripts/release.ps1 -Bump major"
   },
   "build": {
     "appId": "com.feednaiwa.app",

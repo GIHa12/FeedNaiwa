@@ -11,6 +11,8 @@ const {
   screen,
   nativeImage,
   Notification,
+  dialog,
+  shell,
 } = require('electron');
 
 const { TriggerGuard } = require('./layout-engine');
@@ -23,6 +25,7 @@ const {
 const winBridge = require('./win-bridge');
 const { PipeServer, PIPE_PATH } = require('./pipe-server');
 const contextMenu = require('./context-menu');
+const updateChecker = require('./update-checker');
 
 const RENDERER_HTML = path.join(__dirname, '..', 'renderer', 'index.html');
 const PRELOAD_SCRIPT = path.join(__dirname, 'preload.js');
@@ -43,10 +46,35 @@ let tray = null;
 let pipeServer = null;
 let isQuitting = false;
 let isMenuRegistered = false;
+let isCheckingUpdate = false;
 let drainTimer = null;
 let settings = { ...DEFAULT_SETTINGS };
 
 const triggerGuard = new TriggerGuard({ cooldownMs: 500, maxQueue: 3 });
+
+function getAppVersion() {
+  try {
+    const version = app && typeof app.getVersion === 'function' ? app.getVersion() : '';
+    if (version) return version;
+  } catch {
+    // Fallback below
+  }
+  return require('../../package.json').version;
+}
+
+function openExternalSafe(url) {
+  if (updateChecker.isSafeReleaseUrl(url)) {
+    shell.openExternal(url).catch((err) => {
+      console.error('[update] Failed to open external URL:', err.message);
+    });
+  }
+}
+
+function formatFileSize(bytes) {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '';
+  const mb = bytes / (1024 * 1024);
+  return `${mb.toFixed(1)} MB`;
+}
 
 function getSettingsPath() {
   return path.join(app.getPath('userData'), 'settings.json');
@@ -446,11 +474,113 @@ async function handleUnregisterContextMenu() {
   showToast(res.ok ? '右键菜单已卸载' : '右键菜单卸载失败', res.message);
 }
 
+async function handleCheckForUpdates() {
+  if (isCheckingUpdate) return;
+  isCheckingUpdate = true;
+  rebuildTrayMenu();
+
+  try {
+    const currentVersion = getAppVersion();
+    const result = await updateChecker.checkForUpdates({ currentVersion });
+    const icon = loadWindowIcon();
+
+    if (result.ok && result.hasUpdate) {
+      const detailParts = [];
+      if (result.installerAsset) {
+        const sizeLabel = formatFileSize(result.installerAsset.size);
+        detailParts.push(
+          `安装包：${result.installerAsset.name}${sizeLabel ? `（${sizeLabel}）` : ''}`
+        );
+      }
+      const trimmedNotes = (result.notes || '').trim();
+      if (trimmedNotes) {
+        const preview = trimmedNotes.length > 400
+          ? `${trimmedNotes.slice(0, 400).trimEnd()}\n...`
+          : trimmedNotes;
+        detailParts.push(`更新说明：\n${preview}`);
+      }
+      detailParts.push('下载新安装包后直接双击覆盖安装即可，现有设置会保留。');
+
+      if (result.installerAsset) {
+        const { response } = await dialog.showMessageBox({
+          type: 'info',
+          icon,
+          title: '投喂奶蛙 - 发现新版本',
+          message: `发现新版本 ${result.tagName}（当前版本 v${result.currentVersion}）`,
+          detail: detailParts.join('\n\n'),
+          buttons: ['下载安装包', '查看更新说明', '稍后再说'],
+          defaultId: 0,
+          cancelId: 2,
+          noLink: true,
+        });
+        if (response === 0) {
+          openExternalSafe(result.installerAsset.downloadUrl);
+        } else if (response === 1) {
+          openExternalSafe(result.releaseUrl);
+        }
+      } else {
+        const { response } = await dialog.showMessageBox({
+          type: 'info',
+          icon,
+          title: '投喂奶蛙 - 发现新版本',
+          message: `发现新版本 ${result.tagName}（当前版本 v${result.currentVersion}）`,
+          detail: detailParts.join('\n\n'),
+          buttons: ['前往下载页', '稍后再说'],
+          defaultId: 0,
+          cancelId: 1,
+          noLink: true,
+        });
+        if (response === 0) {
+          openExternalSafe(result.releaseUrl);
+        }
+      }
+      return;
+    }
+
+    if (result.ok && !result.hasUpdate) {
+      const { response } = await dialog.showMessageBox({
+        type: 'info',
+        icon,
+        title: '投喂奶蛙 - 检查更新',
+        message: `当前已是最新版本（v${result.currentVersion}）`,
+        detail: `GitHub 最新正式版：${result.tagName}`,
+        buttons: ['好的', '打开 Releases 页面'],
+        defaultId: 0,
+        cancelId: 0,
+        noLink: true,
+      });
+      if (response === 1) {
+        openExternalSafe(result.releaseUrl);
+      }
+      return;
+    }
+
+    const { response } = await dialog.showMessageBox({
+      type: result.status === 'no-release' ? 'info' : 'warning',
+      icon,
+      title: '投喂奶蛙 - 检查更新',
+      message: result.status === 'no-release' ? '暂未检测到已发布的版本' : '检查更新失败',
+      detail: `${result.message}\n\n你也可以直接前往 GitHub Releases 页面查看最新版本。`,
+      buttons: ['打开 Releases 页面', '关闭'],
+      defaultId: 0,
+      cancelId: 1,
+      noLink: true,
+    });
+    if (response === 0) {
+      openExternalSafe(result.releaseUrl || updateChecker.RELEASES_PAGE_URL);
+    }
+  } finally {
+    isCheckingUpdate = false;
+    rebuildTrayMenu();
+  }
+}
+
 function rebuildTrayMenu() {
   if (!tray || tray.isDestroyed()) return;
 
   const autoLaunch = getAutoLaunchEnabled();
   const publicSettings = getPublicSettings();
+  const version = getAppVersion();
 
   const menuTemplate = [
     {
@@ -493,6 +623,20 @@ function rebuildTrayMenu() {
     },
     { type: 'separator' },
     {
+      label: isCheckingUpdate ? '🔄 正在检查更新...' : '🔄 检查更新',
+      enabled: !isCheckingUpdate,
+      click: () => {
+        handleCheckForUpdates().catch((err) => {
+          console.error('[update] Check error:', err);
+        });
+      },
+    },
+    {
+      label: `ℹ️ 当前版本 v${version}（GitHub Releases）`,
+      click: () => openExternalSafe(updateChecker.RELEASES_PAGE_URL),
+    },
+    { type: 'separator' },
+    {
       label: '❌ 退出投喂奶蛙',
       click: () => {
         isQuitting = true;
@@ -509,7 +653,7 @@ function createSystemTray() {
 
   const icon = loadAppIcon();
   tray = new Tray(icon);
-  tray.setToolTip('投喂奶蛙 (FeedNaiwa)');
+  tray.setToolTip(`投喂奶蛙 (FeedNaiwa) v${getAppVersion()}`);
   tray.on('click', () => {
     if (tray && !tray.isDestroyed()) {
       tray.popUpContextMenu();

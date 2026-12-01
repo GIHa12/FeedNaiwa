@@ -1,0 +1,166 @@
+name: Build & Release Windows Installer
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      create_release:
+        description: '同时发布或更新当前版本对应的 GitHub Release'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-windows:
+    name: Windows x64 NSIS Installer
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Resolve version and validate tag consistency
+        id: meta
+        run: |
+          $pkg = Get-Content -LiteralPath "package.json" -Raw -Encoding UTF8 | ConvertFrom-Json
+          $version = [string]$pkg.version
+          if ([string]::IsNullOrWhiteSpace($version)) {
+            throw "package.json version is empty."
+          }
+
+          $tag = "v$version"
+          if ("${{ github.ref_type }}" -eq "tag") {
+            $refName = "${{ github.ref_name }}"
+            if ($refName -ne $tag) {
+              throw "Git tag '$refName' does not match package.json version '$version' (expected '$tag')."
+            }
+          }
+
+          $isPrerelease = if ($version.Contains("-")) { "true" } else { "false" }
+          $installerName = "FeedNaiwa-Installer-$version-win-x64.exe"
+
+          "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "is_prerelease=$isPrerelease" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "installer_name=$installerName" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+          Write-Host "Version: $version | Tag: $tag | Prerelease: $isPrerelease | Installer: $installerName"
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Compile native Windows helpers (x64)
+        run: npm run build:native
+
+      - name: Verify installer.nsh UTF-8 BOM
+        run: |
+          $bytes = [System.IO.File]::ReadAllBytes("build/installer.nsh")
+          if ($bytes.Length -lt 3 -or $bytes[0] -ne 0xEF -or $bytes[1] -ne 0xBB -or $bytes[2] -ne 0xBF) {
+            throw "build/installer.nsh must start with UTF-8 BOM (EF BB BF)."
+          }
+          Write-Host "build/installer.nsh UTF-8 BOM verified."
+
+      - name: Run unit tests
+        run: npm test
+
+      - name: Build Windows x64 NSIS installer
+        run: npm run dist
+
+      - name: Verify packaged artifacts, compute SHA-256, and generate release notes
+        run: |
+          $version = "${{ steps.meta.outputs.version }}"
+          $installerName = "${{ steps.meta.outputs.installer_name }}"
+          $installerPath = Join-Path "dist" $installerName
+          $blockmapPath = "$installerPath.blockmap"
+
+          if (-not (Test-Path -LiteralPath $installerPath)) {
+            throw "Installer artifact not found: $installerPath"
+          }
+          if (-not (Test-Path -LiteralPath $blockmapPath)) {
+            throw "Blockmap artifact not found: $blockmapPath"
+          }
+
+          $hashEntries = @()
+          foreach ($filePath in @($installerPath, $blockmapPath)) {
+            $hash = (Get-FileHash -LiteralPath $filePath -Algorithm SHA256).Hash.ToLowerInvariant()
+            $fileName = [System.IO.Path]::GetFileName($filePath)
+            $hashEntries += "$hash  $fileName"
+          }
+
+          $shaPath = "dist/SHA256SUMS.txt"
+          $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
+          [System.IO.File]::WriteAllText($shaPath, ($hashEntries -join "`n") + "`n", $utf8NoBom)
+
+          node scripts/extract-release-notes.mjs `
+            --version $version `
+            --changelog "CHANGELOG.md" `
+            --sha256-file $shaPath `
+            --installer-name $installerName `
+            --out "dist/release-notes.md"
+
+          Get-Item $installerPath, $blockmapPath, $shaPath, "dist/release-notes.md" | Format-Table Name, Length
+
+      - name: Upload workflow build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: FeedNaiwa-${{ steps.meta.outputs.version }}-win-x64
+          path: |
+            dist/${{ steps.meta.outputs.installer_name }}
+            dist/${{ steps.meta.outputs.installer_name }}.blockmap
+            dist/SHA256SUMS.txt
+            dist/release-notes.md
+          retention-days: 14
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.create_release == true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "${{ steps.meta.outputs.tag }}"
+          $isPrerelease = "${{ steps.meta.outputs.is_prerelease }}" -eq "true"
+          $installerName = "${{ steps.meta.outputs.installer_name }}"
+          $installerPath = Join-Path "dist" $installerName
+          $blockmapPath = "$installerPath.blockmap"
+          $shaPath = "dist/SHA256SUMS.txt"
+          $notesPath = "dist/release-notes.md"
+
+          $null = gh release view $tag 2>$null
+          $releaseExists = ($LASTEXITCODE -eq 0)
+
+          if ($releaseExists) {
+            Write-Host "Updating existing GitHub Release $tag..."
+            gh release upload $tag $installerPath $blockmapPath $shaPath --clobber
+            if ($LASTEXITCODE -ne 0) { throw "gh release upload failed." }
+            gh release edit $tag --title "FeedNaiwa $tag" --notes-file $notesPath
+            if ($LASTEXITCODE -ne 0) { throw "gh release edit failed." }
+          } else {
+            Write-Host "Creating GitHub Release $tag..."
+            $createArgs = @(
+              "release", "create", $tag,
+              $installerPath, $blockmapPath, $shaPath,
+              "--title", "FeedNaiwa $tag",
+              "--notes-file", $notesPath
+            )
+            if ($isPrerelease) {
+              $createArgs += "--prerelease"
+            }
+            & gh @createArgs
+            if ($LASTEXITCODE -ne 0) { throw "gh release create failed." }
+          }
