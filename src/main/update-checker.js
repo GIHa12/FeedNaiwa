@@ -228,6 +228,34 @@ function extractTagFromReleaseUrl(rawUrl) {
   }
 }
 
+/**
+ * Extracts a release tag from GitHub web `/releases/latest` JSON response
+ * (when requested with `Accept: application/json`).
+ */
+function extractTagFromWebJson(body) {
+  if (!body || typeof body !== 'object') return null;
+
+  if (typeof body.tag_name === 'string' && body.tag_name.trim()) {
+    return body.tag_name.trim();
+  }
+
+  for (const field of [body.update_url, body.delete_url]) {
+    if (typeof field === 'string') {
+      const match = field.match(/\/releases\/tag\/([^/?#]+)/i);
+      if (match && match[1]) {
+        try {
+          const decoded = decodeURIComponent(match[1]).trim();
+          if (decoded) return decoded;
+        } catch {
+          // Ignore malformed URI component
+        }
+      }
+    }
+  }
+
+  return null;
+}
+
 function buildFallbackReleasePayload(tagName) {
   const parsed = parseSemver(tagName);
   if (!parsed) return null;
@@ -251,7 +279,83 @@ function buildFallbackReleasePayload(tagName) {
 }
 
 /**
- * Fallback update check using the GitHub web `/releases/latest` redirect,
+ * Probes `/releases/latest` via Electron `net.request` to read the `redirect` event URL
+ * directly (needed because `electron.net.fetch` leaves `response.url` empty on redirects).
+ */
+function probeElectronRedirect({ webUrl, currentVersion, timeoutMs = 8000 }) {
+  return new Promise((resolve) => {
+    try {
+      if (!(process.versions && process.versions.electron)) {
+        resolve(null);
+        return;
+      }
+      const electron = require('electron');
+      if (!electron || !electron.net || typeof electron.net.request !== 'function') {
+        resolve(null);
+        return;
+      }
+
+      const req = electron.net.request({
+        method: 'HEAD',
+        url: webUrl,
+        redirect: 'manual',
+      });
+      req.setHeader('User-Agent', `FeedNaiwa/${currentVersion || '1.0.0'}`);
+
+      let settled = false;
+      const finish = (value) => {
+        if (settled) return;
+        settled = true;
+        if (timer) clearTimeout(timer);
+        resolve(value);
+      };
+
+      const timer = Number.isFinite(timeoutMs) && timeoutMs > 0
+        ? setTimeout(() => {
+            try { req.abort(); } catch { /* ignore */ }
+            finish(null);
+          }, timeoutMs)
+        : null;
+
+      req.on('redirect', (statusCode, _method, redirectUrl) => {
+        try { req.abort(); } catch { /* ignore */ }
+        finish({
+          status: statusCode,
+          url: typeof redirectUrl === 'string' ? redirectUrl.trim() : '',
+        });
+      });
+
+      req.on('response', (res) => {
+        const loc = res.headers && res.headers.location;
+        const rawLoc = Array.isArray(loc) ? loc[0] : loc;
+        finish({
+          status: res.statusCode,
+          url: typeof rawLoc === 'string' ? rawLoc.trim() : '',
+        });
+      });
+
+      req.on('error', () => finish(null));
+      req.end();
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+function resolveCandidateUrl(rawUrl, locationHeader, baseUrl) {
+  let candidateUrl = typeof rawUrl === 'string' ? rawUrl.trim() : '';
+  if (!extractTagFromReleaseUrl(candidateUrl) && locationHeader) {
+    try {
+      candidateUrl = new URL(locationHeader, baseUrl).toString();
+    } catch {
+      candidateUrl = locationHeader;
+    }
+  }
+  return candidateUrl;
+}
+
+/**
+ * Fallback update check using the GitHub web `/releases/latest` endpoint (JSON + redirect),
  * which is not subject to the 60 req/hr unauthenticated REST API rate limit.
  */
 async function checkViaWebRedirect({
@@ -259,26 +363,19 @@ async function checkViaWebRedirect({
   webUrl = LATEST_RELEASE_WEB_URL,
   fetchFn,
   signal,
+  timeoutMs = 8000,
+  allowElectronRequest = false,
 } = {}) {
   try {
-    const headers = {
-      'User-Agent': `FeedNaiwa/${currentVersion || '1.0.0'}`,
-    };
-    let response = await fetchFn(webUrl, {
-      method: 'HEAD',
+    const response = await fetchFn(webUrl, {
+      method: 'GET',
       redirect: 'follow',
-      headers,
+      headers: {
+        Accept: 'application/json',
+        'User-Agent': `FeedNaiwa/${currentVersion || '1.0.0'}`,
+      },
       signal,
     });
-
-    if (response.status === 405) {
-      response = await fetchFn(webUrl, {
-        method: 'GET',
-        redirect: 'follow',
-        headers,
-        signal,
-      });
-    }
 
     if (response.status === 404) {
       return {
@@ -289,22 +386,26 @@ async function checkViaWebRedirect({
       };
     }
 
-    const responseUrl = typeof response.url === 'string' ? response.url.trim() : '';
+    let tagName = null;
+    if (response.ok && typeof response.json === 'function') {
+      try {
+        const jsonBody = await response.json();
+        tagName = extractTagFromWebJson(jsonBody);
+      } catch {
+        // Response was not JSON; fall through to URL/redirect inspection
+      }
+    }
+
     const locationHeader =
       response.headers && typeof response.headers.get === 'function'
         ? (response.headers.get('location') || '').trim()
         : '';
+    const candidateUrl = resolveCandidateUrl(response.url, locationHeader, webUrl);
 
-    let candidateUrl = responseUrl;
-    if (!extractTagFromReleaseUrl(candidateUrl) && locationHeader) {
-      try {
-        candidateUrl = new URL(locationHeader, webUrl).toString();
-      } catch {
-        candidateUrl = locationHeader;
-      }
+    if (!tagName) {
+      tagName = extractTagFromReleaseUrl(candidateUrl);
     }
 
-    const tagName = extractTagFromReleaseUrl(candidateUrl);
     if (!tagName) {
       if (response.ok && /\/releases\/?$/i.test(candidateUrl)) {
         return {
@@ -314,6 +415,24 @@ async function checkViaWebRedirect({
           releaseUrl: RELEASES_PAGE_URL,
         };
       }
+
+      if (allowElectronRequest) {
+        const probe = await probeElectronRedirect({ webUrl, currentVersion, timeoutMs });
+        if (probe) {
+          if (probe.status === 404 || /\/releases\/?$/i.test(probe.url || '')) {
+            return {
+              ok: false,
+              status: 'no-release',
+              message: 'GitHub 仓库暂未发布正式版本',
+              releaseUrl: RELEASES_PAGE_URL,
+            };
+          }
+          tagName = extractTagFromReleaseUrl(probe.url);
+        }
+      }
+    }
+
+    if (!tagName) {
       return null;
     }
 
@@ -333,7 +452,7 @@ async function checkViaWebRedirect({
 
 /**
  * Queries GitHub Releases latest endpoint without throwing on network/HTTP errors.
- * Automatically falls back to the web `/releases/latest` redirect on 403/429 rate limits.
+ * Automatically falls back to the web `/releases/latest` endpoint on 403/429 rate limits.
  */
 async function checkForUpdates({
   currentVersion,
@@ -384,6 +503,8 @@ async function checkForUpdates({
         webUrl,
         fetchFn,
         signal,
+        timeoutMs,
+        allowElectronRequest: typeof fetchImpl !== 'function',
       });
       if (fallbackResult && (fallbackResult.ok || fallbackResult.status === 'no-release')) {
         return fallbackResult;
@@ -446,6 +567,7 @@ module.exports = {
   compareSemver,
   isSafeReleaseUrl,
   extractTagFromReleaseUrl,
+  extractTagFromWebJson,
   selectInstallerAsset,
   evaluateRelease,
   resolveFetchImpl,

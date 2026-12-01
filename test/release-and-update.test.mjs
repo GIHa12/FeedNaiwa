@@ -192,6 +192,34 @@ test('checkForUpdates: handles 200, 404, 403/429 web redirect fallback, and netw
     'https://github.com/GIHa12/FeedNaiwa/releases/download/v1.0.2/FeedNaiwa-Installer-1.0.2-win-x64.exe'
   );
 
+  // 403 rate-limit -> Electron net.fetch leaves response.url === "" after redirect, extracts from web JSON
+  const fallbackElectronWebJson = await updateChecker.checkForUpdates({
+    currentVersion: '1.0.0',
+    fetchImpl: async (url) => {
+      if (String(url).includes('api.github.com')) {
+        return { ok: false, status: 403 };
+      }
+      return {
+        ok: true,
+        status: 200,
+        url: '',
+        json: async () => ({
+          id: 464485263,
+          tag_name: 'v1.0.2',
+          update_url: '/GIHa12/FeedNaiwa/releases/tag/v1.0.2',
+        }),
+      };
+    },
+  });
+  assert.equal(fallbackElectronWebJson.ok, true);
+  assert.equal(fallbackElectronWebJson.status, 'update-available');
+  assert.equal(fallbackElectronWebJson.latestVersion, '1.0.2');
+  assert.equal(fallbackElectronWebJson.source, 'web-redirect');
+  assert.equal(
+    fallbackElectronWebJson.installerAsset.downloadUrl,
+    'https://github.com/GIHa12/FeedNaiwa/releases/download/v1.0.2/FeedNaiwa-Installer-1.0.2-win-x64.exe'
+  );
+
   // 429 rate-limit -> falls back to web redirect and detects up-to-date
   const fallbackSame = await updateChecker.checkForUpdates({
     currentVersion: '1.0.0',
